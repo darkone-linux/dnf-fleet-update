@@ -4,6 +4,7 @@
 // what a substituter URL seen in `nix copy` output actually is.
 
 import type { Fleet, FleetHost } from "./fleet.ts";
+import type { Location } from "./locate.ts";
 
 /** Services a substituter URL can belong to; anything else is not a fleet cache. */
 const CACHES = ["harmonia", "nix-cache"] as const;
@@ -23,8 +24,19 @@ export const ROAMING = "roaming";
  */
 const cpu = (arch: string | undefined) => (arch ?? "x86_64").split(":")[0];
 
+/** Builder of a located roaming host, and where it was found. */
+export interface RoamingElection {
+  builder: string;
+
+  /** As the feed says it: `in zone cp`, `away from any zone`… */
+  where: string;
+}
+
 export class Fabric {
   private readonly byZone = new Map<string, string>();
+
+  /** Harmonia host name → the zone it serves. */
+  private readonly harmoniaZones = new Map<string, string>();
   private readonly hosts: readonly FleetHost[];
   private readonly caches = new Map<string, string[]>();
   private readonly lans: ReadonlySet<string>;
@@ -41,6 +53,8 @@ export class Fabric {
     for (const service of fleet.services) {
       if (service.name === "harmonia") {
         this.byZone.set(service.zone, service.host);
+        if (!this.harmoniaZones.has(service.host))
+          this.harmoniaZones.set(service.host, service.zone);
         if (service.global) this.globalCache ??= service.host;
       }
       if (!CACHES.some((name) => name === service.name)) continue;
@@ -78,6 +92,43 @@ export class Fabric {
     const builder = this.hosts.find((candidate) => candidate.name === elected);
     if (builder === undefined || cpu(builder.arch) !== cpu(host.arch)) return local;
     return builder.name;
+  }
+
+  /**
+   * Builder of a roaming host once located (spec `amelioration-apply-roaming.md`,
+   * § Élection): the fleet harmonia its resolver answers, if it shares its cpu;
+   * away, itself under `auto-build`, else `local`; location unknown, `local`.
+   */
+  roamingBuilder(host: FleetHost, location: Location, local: string): RoamingElection {
+    const away = (where: string): RoamingElection => ({
+      builder: host.features.includes(AUTO_BUILD) ? host.name : local,
+      where,
+    });
+    switch (location.kind) {
+      case "unknown":
+        return { builder: local, where: `location unknown (${location.reason})` };
+      case "away":
+        return away("away from any zone");
+      case "resolved": {
+        const caches = location.addresses.flatMap((address) => {
+          const cache = this.hosts.find(
+            (candidate) =>
+              (candidate.ip === address || candidate.vpnIp === address) &&
+              this.harmoniaZones.has(candidate.name),
+          );
+          return cache === undefined ? [] : [cache];
+        });
+        const [first] = caches;
+        if (first === undefined)
+          return away(`outside the fleet (${location.addresses.join(", ")})`);
+
+        const fit = caches.find((cache) => cpu(cache.arch) === cpu(host.arch));
+        const where = `in zone ${this.harmoniaZones.get((fit ?? first).name)}`;
+        if (fit === undefined)
+          return { builder: local, where: `${where}, harmonia ${first.name} of another cpu` };
+        return { builder: fit.name, where };
+      }
+    }
   }
 
   /**

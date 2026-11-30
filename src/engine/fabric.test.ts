@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { HOSTS_JSON, NETWORK_JSON } from "../testing/fleet.ts";
 import { Fabric } from "./fabric.ts";
 import { type Fleet, type FleetHost, parseFleet } from "./fleet.ts";
+import type { Location } from "./locate.ts";
 
 function fleet(hosts: unknown = HOSTS_JSON, network: unknown = NETWORK_JSON): Fleet {
   const parsed = parseFleet(hosts, network);
@@ -95,6 +96,71 @@ describe("Fabric", () => {
     const network = { ...NETWORK_JSON, services: [] };
 
     expect(Object.values(builders(fleet(HOSTS_JSON, network)))).toEqual(Array(6).fill("deployer"));
+  });
+
+  describe("roamingBuilder", () => {
+    /** `lt-cp` (zone `cp`) located by its probe, with these features and that fleet. */
+    function elect(
+      location: Location,
+      features: Record<string, string> = { roaming: "cp" },
+      hosts: typeof HOSTS_JSON = HOSTS_JSON,
+    ) {
+      const value = fleet(
+        hosts.map((host) => (host.hostname === "lt-cp" ? { ...host, features } : host)),
+      );
+      const laptop = value.hosts.find((host) => host.name === "lt-cp");
+      if (laptop === undefined) throw new Error("no lt-cp");
+      return new Fabric(value).roamingBuilder(laptop, location, "deployer");
+    }
+    const at = (...addresses: string[]): Location => ({ kind: "resolved", addresses });
+
+    test("plugged into a zone: that zone's harmonia, the declared zone or not", () => {
+      expect(elect(at("10.2.0.1"))).toEqual({ builder: "gw-cp", where: "in zone cp" });
+      expect(elect(at("10.1.0.2"))).toEqual({ builder: "srv-ag", where: "in zone ag" });
+    });
+
+    test("away: the deployment machine, or itself under auto-build", () => {
+      expect(elect({ kind: "away" })).toEqual({
+        builder: "deployer",
+        where: "away from any zone",
+      });
+      expect(elect({ kind: "away" }, { roaming: "cp", "auto-build": "cp" }).builder).toBe("lt-cp");
+    });
+
+    test("an address that is no fleet harmonia counts as away", () => {
+      expect(elect(at("192.0.2.7"))).toEqual({
+        builder: "deployer",
+        where: "outside the fleet (192.0.2.7)",
+      });
+      expect(elect(at("192.0.2.7"), { roaming: "cp", "auto-build": "cp" }).builder).toBe("lt-cp");
+
+      // `gw-ag` is in the fleet, but runs no harmonia.
+      expect(elect(at("10.1.0.1")).where).toBe("outside the fleet (10.1.0.1)");
+    });
+
+    test("location unknown: the deployment machine, auto-build or not", () => {
+      const unknown: Location = { kind: "unknown", reason: "timed out" };
+
+      expect(elect(unknown, { roaming: "cp", "auto-build": "cp" })).toEqual({
+        builder: "deployer",
+        where: "location unknown (timed out)",
+      });
+    });
+
+    test("a harmonia of another cpu stays central; a fitting one among several wins", () => {
+      const hosts = HOSTS_JSON.map((host) =>
+        host.hostname === "gw-cp" ? { ...host, arch: "aarch64:rpi5" } : host,
+      );
+
+      expect(elect(at("10.2.0.1"), { roaming: "cp" }, hosts)).toEqual({
+        builder: "deployer",
+        where: "in zone cp, harmonia gw-cp of another cpu",
+      });
+      expect(elect(at("10.2.0.1", "10.1.0.2"), { roaming: "cp" }, hosts)).toEqual({
+        builder: "srv-ag",
+        where: "in zone ag",
+      });
+    });
   });
 
   test("anything outside the fleet keeps its address", () => {

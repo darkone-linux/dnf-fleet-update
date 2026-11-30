@@ -7,6 +7,7 @@ import type { HostOrigin } from "../../model/events.ts";
 import type { Timeouts } from "../../model/params.ts";
 import { fail, ok, type Result } from "../../model/result.ts";
 import { HOSTNAME } from "../fleet.ts";
+import { NEUTRAL_HARMONIA } from "../locate.ts";
 import { GITHUB_REF, STORE_PATH } from "../nix-output.ts";
 import type { CommandSpec } from "../ports.ts";
 import { sudoLimits } from "./limits.ts";
@@ -269,6 +270,11 @@ export function dropBuildLinks(hosts: readonly string[], timeouts: Timeouts): Ho
 export function hasPath(path: string, timeouts: Timeouts): HostCommand {
   assertSafe("store path", path, STORE_PATH);
   return { argv: ["nix", "path-info", path], root: false, seconds: timeouts.ssh };
+}
+
+/** Roaming host: which zone cache its own resolver answers (`parseLocation`). */
+export function locateCache(timeouts: Timeouts): HostCommand {
+  return { argv: ["getent", "ahostsv4", NEUTRAL_HARMONIA], root: false, seconds: timeouts.ssh };
 }
 
 /** Unit names come from `systemctl` output: never a shell metacharacter. */

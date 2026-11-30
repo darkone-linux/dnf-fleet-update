@@ -12,6 +12,7 @@ import {
   copyClosure,
   failedUnits,
   fetchSources,
+  locateCache,
   maintenance,
   onHost,
   parseFailedUnits,
@@ -202,6 +203,20 @@ describe("placement", () => {
       timeoutMs: (T.ping + T.ssh + 2 * T.killGrace) * 1000,
       killGraceMs: 2 * T.killGrace * 1000,
     });
+  });
+
+  test("locating a roaming host: the neutral harmonia name through its own resolver", () => {
+    const spec = onHost({ host: "lt-cp", local: false }, locateCache(T), T);
+
+    expect(spec.argv.at(-2)).toBe("nix@lt-cp");
+    expect(shellWords(spec.argv.at(-1)!)).toEqual([
+      "timeout",
+      `--kill-after=${T.killGrace}`,
+      String(T.ssh),
+      "getent",
+      "ahostsv4",
+      "harmonia.dnf.internal",
+    ]);
   });
 
   test("unvalidated host names or paths are programmer errors", () => {
