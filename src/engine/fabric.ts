@@ -12,10 +12,7 @@ const CACHES = ["harmonia", "nix-cache"] as const;
 /** Host feature opting a host into building its own closure. */
 export const AUTO_BUILD = "auto-build";
 
-/**
- * Nomadic host: builds itself too. Away from its zone no fleet cache serves it,
- * its zone's would only push, relayed (spec § Substituteurs, interim rule).
- */
+/** Nomadic host: its builder is elected where the build finds it (`roamingBuilder`). */
 export const ROAMING = "roaming";
 
 /**
@@ -78,16 +75,16 @@ export class Fabric {
 
   /**
    * Builder elected for `host` (spec § Substituteurs et plomberie de build):
-   * itself under `auto-build` or `roaming`, else the harmonia of its zone, else
-   * the `global` harmonia, else `local`, the deployment machine. A builder must
-   * be able to serve what it builds, so it is a harmonia host — its store is the
-   * cache of its zone by construction.
+   * itself under `auto-build`, else the harmonia of its zone, else the `global`
+   * harmonia, else `local`, the deployment machine. A builder must be able to
+   * serve what it builds, so it is a harmonia host — its store is the cache of
+   * its zone by construction.
    *
    * Pure, topology only: a builder unreachable or in failure falls back to the
-   * deployment machine at build time.
+   * deployment machine at build time; a roaming host is located then.
    */
   builder(host: FleetHost, local: string): string {
-    if (host.features.includes(AUTO_BUILD) || host.features.includes(ROAMING)) return host.name;
+    if (host.features.includes(AUTO_BUILD) && !host.features.includes(ROAMING)) return host.name;
     const elected = this.byZone.get(host.zone) ?? this.globalCache;
     const builder = this.hosts.find((candidate) => candidate.name === elected);
     if (builder === undefined || cpu(builder.arch) !== cpu(host.arch)) return local;

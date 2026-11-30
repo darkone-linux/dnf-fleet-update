@@ -10,9 +10,12 @@ import {
   centralSelection,
   evalLine,
   fleetSelection,
+  HOSTS_JSON,
+  locateOf,
   NIXPKGS_SOURCE,
   pingOf,
   remote,
+  roamingHosts,
   SOURCE_SCRIPTS,
   storePath,
 } from "../../testing/fleet.ts";
@@ -80,9 +83,12 @@ function setup(
 
     /** Host whose ping never answers. */
     offline?: string;
+
+    /** Nomadic host, located by its probe. */
+    roaming?: string;
   } = {},
 ) {
-  const { delegated, autoBuild, offline, ...rest } = options;
+  const { delegated, autoBuild, offline, roaming, ...rest } = options;
   const context = fakeRunContext({
     ...rest,
     commands: [
@@ -93,7 +99,10 @@ function setup(
       { match: ["nix", "build"] },
     ],
   });
-  const selection = delegated ? fleetSelection() : centralSelection();
+  const fleet = roaming === undefined ? HOSTS_JSON : roamingHosts(roaming);
+  const selection = delegated
+    ? fleetSelection(undefined, fleet)
+    : centralSelection(undefined, fleet);
   const hosts = new HostTable(
     context,
     autoBuild === undefined
@@ -482,6 +491,148 @@ describe("build", () => {
     );
     expect(hosts.get("pc-ag").state).toBe("built");
     expect(hosts.get("pc-ag").builder).toBe("deployer");
+  });
+
+  describe("roaming host, located while the fleet evaluates", () => {
+    const LT_DRV = storePath("lt-cp", ".drv");
+    const delegation = [{ match: anywhere("ssh-ng://") }, { match: anywhere(".drv^*") }];
+    const sentOf = (calls: { argv: readonly string[] }[]) =>
+      calls.map(({ argv }) => argv.join(" "));
+
+    test("plugged into a zone: built on that zone's harmonia, not on its declared one", async () => {
+      const { context, hosts, presence } = setup(
+        [evaluation(NAMES.map(evalLine)), locateOf("lt-cp", "10.1.0.2"), ...delegation],
+        { delegated: true, roaming: "lt-cp" },
+      );
+
+      await build(context, hosts, presence);
+      await presence.stop();
+
+      const sent = sentOf(context.commands.calls);
+      expect(sent).toContainEqual(expect.stringContaining(`--to ssh-ng://nix@srv-ag ${LT_DRV}`));
+      expect(sent.filter((line) => line.includes("nix@gw-cp") && line.includes(LT_DRV))).toEqual(
+        [],
+      );
+      expect(feed(context.events.events)).toContain(
+        "info lt-cp: roaming in zone ag: builder srv-ag",
+      );
+      expect(context.events.events).toContainEqual(
+        expect.objectContaining({ kind: "host.state", host: "lt-cp", builder: "srv-ag" }),
+      );
+      expect(hosts.get("lt-cp")).toMatchObject({ state: "built", builder: "srv-ag" });
+    });
+
+    test("away from any zone: built here", async () => {
+      const { context, hosts, presence } = setup(
+        [evaluation(NAMES.map(evalLine)), locateOf("lt-cp"), ...delegation],
+        { delegated: true, roaming: "lt-cp" },
+      );
+
+      await build(context, hosts, presence);
+      await presence.stop();
+
+      expect(sentOf(context.commands.calls)).toContainEqual(
+        `nix build ${LT_DRV}^* --log-format internal-json --out-link /deployments/20260917T020000Z-full/gcroots/lt-cp --print-out-paths`,
+      );
+      expect(feed(context.events.events)).toContain(
+        "info lt-cp: roaming away from any zone: builder deployer",
+      );
+      expect(hosts.get("lt-cp")).toMatchObject({ state: "built", builder: "deployer" });
+    });
+
+    test("probe failed: location unknown, built here", async () => {
+      const { context, hosts, presence } = setup(
+        [evaluation(NAMES.map(evalLine)), locateOf("lt-cp", undefined, 255), ...delegation],
+        { delegated: true, roaming: "lt-cp" },
+      );
+
+      await build(context, hosts, presence);
+      await presence.stop();
+
+      expect(feed(context.events.events)).toContain(
+        "info lt-cp: roaming location unknown (exit 255): builder deployer",
+      );
+      expect(hosts.get("lt-cp")).toMatchObject({ state: "built", builder: "deployer" });
+    });
+
+    test("a probe slower than the evaluation is waited for, nothing delegated before", async () => {
+      let answer = () => {};
+      const slow = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const { context, hosts, presence } = setup(
+        [
+          evaluation(NAMES.map(evalLine)),
+          { ...locateOf("lt-cp", "10.2.0.1"), gate: slow },
+
+          // Another host's build: the evaluation is over, the probe still out.
+          { match: anywhere(`${storePath("gw-ag", ".drv")}^*`), onRun: () => answer() },
+          ...delegation,
+        ],
+        { delegated: true, roaming: "lt-cp" },
+      );
+
+      await build(context, hosts, presence);
+      await presence.stop();
+
+      const sent = sentOf(context.commands.calls);
+      const released = sent.findIndex((line) => line.includes(`${storePath("gw-ag", ".drv")}^*`));
+      const copied = sent.findIndex((line) => line.includes(`ssh-ng://nix@gw-cp ${LT_DRV}`));
+      expect(released).toBeGreaterThan(-1);
+      expect(copied).toBeGreaterThan(released);
+      expect(hosts.get("lt-cp")).toMatchObject({ state: "built", builder: "gw-cp" });
+    });
+
+    test("offline at the last ping: no probe, built here", async () => {
+      const { context, hosts, presence } = setup([evaluation(NAMES.map(evalLine)), ...delegation], {
+        delegated: true,
+        roaming: "lt-cp",
+        offline: "lt-cp",
+      });
+
+      await drive(context.clock, presence.check(["lt-cp"]), DEFAULTS.pingInterval * 1000);
+      await build(context, hosts, presence);
+      await presence.stop();
+
+      expect(sentOf(context.commands.calls).filter((line) => line.includes("getent"))).toEqual([]);
+      expect(feed(context.events.events)).toContain(
+        "info lt-cp: roaming location unknown (host offline): builder deployer",
+      );
+      expect(hosts.get("lt-cp").builder).toBe("deployer");
+    });
+
+    test("--no-distributed-build: no probe, everything here", async () => {
+      const { context, hosts, presence } = setup([evaluation(NAMES.map(evalLine))], {
+        params: { distributedBuild: false },
+        roaming: "lt-cp",
+      });
+
+      await build(context, hosts, presence);
+      await presence.stop();
+
+      expect(sentOf(context.commands.calls).filter((line) => line.includes("getent"))).toEqual([]);
+      expect(hosts.get("lt-cp")).toMatchObject({ state: "built", builder: "deployer" });
+    });
+
+    test("its evaluation failed: the probe still ends within the step", async () => {
+      const failing = JSON.stringify({ attr: "lt-cp", error: "error: attribute 'x' missing" });
+      const { context, hosts, presence } = setup(
+        [
+          evaluation([...NAMES.slice(0, -1).map(evalLine), failing]),
+          locateOf("lt-cp", "10.2.0.1"),
+          ...delegation,
+        ],
+        { delegated: true, roaming: "lt-cp" },
+      );
+
+      await build(context, hosts, presence);
+      await presence.stop();
+
+      const said = feed(context.events.events);
+      const located = said.indexOf("info lt-cp: roaming in zone cp: builder gw-cp");
+      expect(located).toBeGreaterThan(-1);
+      expect(located).toBeLessThan(said.indexOf("warn 5 builds ok, 1 failed"));
+    });
   });
 
   describe("flake sources fetched by the builders", () => {

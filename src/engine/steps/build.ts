@@ -9,6 +9,7 @@ import {
   buildDerivation,
   copyDerivation,
   dropBuildLinks,
+  locateCache,
   onHost,
   type Target,
 } from "../commands/host.ts";
@@ -28,6 +29,7 @@ import { describeFailure, errorLines, execute, succeeded } from "../exec.ts";
 import { type SourceSeeder, sourceSeeder } from "../flake-sources.ts";
 import type { HostEntry, HostTable } from "../hosts.ts";
 import type { KnownError } from "../known-errors.ts";
+import { type Location, parseLocation } from "../locate.ts";
 import {
   errorSummary,
   failedDerivation,
@@ -215,6 +217,9 @@ interface Where {
   name: string;
   builder: string;
   online?: boolean;
+
+  /** Roaming host: the builder its probe elects, replacing `builder`. */
+  located?: Promise<string>;
 }
 
 /**
@@ -263,6 +268,12 @@ async function buildWhere(
   const here = context.local.hostname();
   let built: Built | undefined;
 
+  // Before any delegation: a probe slower than the evaluation is waited for.
+  if (where.located !== undefined) {
+    where.builder = await where.located;
+    if (signal.aborted) return undefined;
+  }
+
   // Auto-build on a host the last ping lost: the delegation would only spend
   // the copy timeout to fail (spec § Substituteurs). Presence unknown: delegate.
   if (where.builder === name && where.online === false) {
@@ -295,6 +306,42 @@ function inherit(context: RunContext, name: string, failure: FailedBuild): Built
   };
 }
 
+/**
+ * Roaming host located (spec `amelioration-apply-roaming.md`, § Mécanique):
+ * the zone cache its resolver answers. Builder elected from it, said once.
+ */
+async function locate(context: RunContext, hosts: HostTable, name: string): Promise<string> {
+  const entry = hosts.get(name);
+  const { timeouts } = context.params;
+  let location: Location = { kind: "unknown", reason: "host offline" };
+  if (entry.online !== false) {
+    const spec = onHost({ host: name, local: entry.local }, locateCache(timeouts), timeouts);
+    const execution = await execute(context, spec, {
+      log: { host: name, phase: "build" },
+      signal: context.flow.halt,
+    });
+    location = parseLocation(execution);
+  }
+  const { builder, where } = hosts.electRoaming(name, location);
+  if (!context.flow.halt.aborted)
+    log(context, "info", `roaming ${where}: builder ${builder}`, name);
+  return builder;
+}
+
+/** One probe per roaming host, started with the evaluation; none under `--no-distributed-build`. */
+function locateRoaming(
+  context: RunContext,
+  hosts: HostTable,
+  names: readonly string[],
+): Map<string, Promise<string>> {
+  const located = new Map<string, Promise<string>>();
+  if (!context.params.distributedBuild) return located;
+  for (const name of names) {
+    if (hosts.roaming(name)) located.set(name, locate(context, hosts, name));
+  }
+  return located;
+}
+
 async function buildOne(
   context: RunContext,
   hosts: HostTable,
@@ -302,12 +349,14 @@ async function buildOne(
   job: Job,
   seeder: SourceSeeder,
   failures: BuildFailures,
+  located?: Promise<string>,
 ): Promise<void> {
   const entry = hosts.get(name);
   const where: Where = {
     name,
     builder: entry.builder,
     ...(entry.online === undefined ? {} : { online: entry.online }),
+    ...(located === undefined ? {} : { located }),
   };
   const built = await buildJob(context, where, job, seeder, failures);
   entry.builder = where.builder;
@@ -352,6 +401,7 @@ async function evaluateAndBuild(
 
   for (const name of names) hosts.set(name, "building");
   log(context, "info", `evaluating ${total} hosts`);
+  const located = locateRoaming(context, hosts, names);
 
   const spec = evalHosts(context.workspace, names, context.params.timeouts);
   const evaluation = await execute(context, spec, {
@@ -382,7 +432,8 @@ async function evaluateAndBuild(
         return;
       }
       hosts.get(job.host).drv = job.drvPath;
-      builds.push(buildOne(context, hosts, job.host, job, seeder, failures).then(settled));
+      const probe = located.get(job.host);
+      builds.push(buildOne(context, hosts, job.host, job, seeder, failures, probe).then(settled));
     },
   });
 
@@ -390,6 +441,9 @@ async function evaluateAndBuild(
   if (failed) log(context, "error", `evaluation failed: ${describeFailure(evaluation)}`);
   await Promise.all(builds);
   await failures.settled();
+
+  // A host its evaluation failed never awaited its probe: none outlives the step.
+  await Promise.all(located.values());
 
   // Still building once every build settled: no line, the evaluation stopped before it.
   let missing = false;

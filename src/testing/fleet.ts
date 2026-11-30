@@ -81,8 +81,8 @@ export function generatedScripts(
  * Selection of the whole synthetic fleet from zone `ag`, as the select step
  * returns it. Deployment machine `deployer` unless it is one of the hosts.
  */
-export function fleetSelection(local?: string): Selection {
-  const fleet = parseFleet(HOSTS_JSON, NETWORK_JSON);
+export function fleetSelection(local?: string, hostsJson: unknown = HOSTS_JSON): Selection {
+  const fleet = parseFleet(hostsJson, NETWORK_JSON);
   if (!fleet.ok) throw new Error(fleet.error);
   const fabric = new Fabric(fleet.value);
   const deployer = local ?? "deployer";
@@ -97,14 +97,31 @@ export function fleetSelection(local?: string): Selection {
 }
 
 /** The same selection with every closure built here (`--no-distributed-build`). */
-export function centralSelection(local?: string): Selection {
-  const selection = fleetSelection(local);
+export function centralSelection(local?: string, hostsJson: unknown = HOSTS_JSON): Selection {
+  const selection = fleetSelection(local, hostsJson);
   const here = local ?? "deployer";
   return {
     ...selection,
     builders: new Map(selection.hosts.map((host) => [host.name, here])),
   };
 }
+
+/** The synthetic fleet with `name` nomadic (`roaming` feature), declared in its zone. */
+export function roamingHosts(name: string): typeof HOSTS_JSON {
+  return HOSTS_JSON.map((host) =>
+    host.hostname === name ? { ...host, features: { roaming: host.zone } } : host,
+  );
+}
+
+/** `getent ahostsv4` of the neutral harmonia name on `host`: resolved, or exit `exitCode`. */
+export const locateOf = (host: string, address?: string, exitCode = 2): CommandScript => ({
+  match: remote(host, "getent ahostsv4"),
+  ...(address === undefined
+    ? { exitCode }
+    : {
+        output: [{ stream: "stdout" as const, line: `${address}  STREAM harmonia.dnf.internal` }],
+      }),
+});
 
 /** Store path of a synthetic toplevel: 32 base-32 characters, then the name. */
 export function storePath(name: string, suffix = ""): string {

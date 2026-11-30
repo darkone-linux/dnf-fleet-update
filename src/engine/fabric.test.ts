@@ -61,12 +61,17 @@ describe("Fabric", () => {
     expect(builders(fleet(hosts))["pc-ag"]).toBe("pc-ag");
   });
 
-  test("builder: roaming builds itself, away from its zone no cache serves it", () => {
-    const hosts = HOSTS_JSON.map((host) =>
-      host.hostname === "lt-cp" ? { ...host, features: { roaming: "cp" } } : host,
-    );
+  test("builder: roaming plans on its declared zone, auto-build or not; located at build", () => {
+    const hosts = HOSTS_JSON.map((host) => {
+      if (host.hostname === "lt-cp") return { ...host, features: { roaming: "cp" } };
+      if (host.hostname === "pc-ag")
+        return { ...host, features: { roaming: "ag", "auto-build": "ag" } };
+      return host;
+    });
+    const elected = builders(fleet(hosts));
 
-    expect(builders(fleet(hosts))["lt-cp"]).toBe("lt-cp");
+    expect(elected["lt-cp"]).toBe("gw-cp");
+    expect(elected["pc-ag"]).toBe("srv-ag");
   });
 
   test("builder: a cpu the elected builder does not share stays central", () => {

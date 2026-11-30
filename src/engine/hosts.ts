@@ -5,8 +5,10 @@ import type { HostOrigin, HostState } from "../model/events.ts";
 import { canTransition } from "../model/transitions.ts";
 import type { Phase } from "./commands/host.ts";
 import { emit, type RunContext } from "./context.ts";
-import type { Fabric } from "./fabric.ts";
+import { type Fabric, ROAMING, type RoamingElection } from "./fabric.ts";
+import type { FleetHost } from "./fleet.ts";
 import type { KnownError } from "./known-errors.ts";
+import type { Location } from "./locate.ts";
 import type { Selection } from "./steps/select.ts";
 
 /**
@@ -83,6 +85,9 @@ export interface StateDetail {
 export class HostTable {
   private readonly entries = new Map<string, HostEntry>();
 
+  /** Features and cpu: what a builder elected at build time reads. */
+  private readonly fleetHosts = new Map<string, FleetHost>();
+
   /** Cache topology of the run: read by the copy counters and the publication. */
   readonly fabric: Fabric;
 
@@ -93,6 +98,8 @@ export class HostTable {
     this.fabric = selection.fabric;
     const deployer = context.local.hostname();
     for (const host of selection.hosts) {
+      this.fleetHosts.set(host.name, host);
+
       // `--resume`: progress of the saved run, not a transition — the table
       // starts where that run stopped (spec § État et reprise).
       const restored = selection.restored?.get(host.name);
@@ -133,6 +140,18 @@ export class HostTable {
 
   all(): HostEntry[] {
     return [...this.entries.values()];
+  }
+
+  /** Nomadic (`roaming` feature): its builder is elected where the build finds it. */
+  roaming(name: string): boolean {
+    return this.fleetHosts.get(name)?.features.includes(ROAMING) ?? false;
+  }
+
+  /** Builder of a roaming host from its probe (spec `amelioration-apply-roaming.md`). */
+  electRoaming(name: string, location: Location): RoamingElection {
+    const host = this.fleetHosts.get(name);
+    if (!host) throw new Error(`unknown host: ${name}`);
+    return this.fabric.roamingBuilder(host, location, this.context.local.hostname());
   }
 
   /** LAN zones of the run whose hosts nothing caches (spec § Rapport). */
