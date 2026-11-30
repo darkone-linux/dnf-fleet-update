@@ -9,6 +9,17 @@ breaking changes** — command-line options, exit codes, the event stream
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-11-30
+
+### Added
+
+- **engine**: Roaming builder election from the zone cache a host resolves
+- **engine**: Build a roaming host on the harmonia of the zone it sits in
+
+### Fixed
+
+- **engine**: Resume asks the store that built a path, not the elected one
+
 ## [0.8.4] - 2026-11-13
 
 ### Fixed
@@ -330,7 +341,8 @@ breaking changes** — command-line options, exit codes, the event stream
 - **release**: Framework packaging contract and release train
 - **testing**: Whole runs on the simulated fleet in AGENTS.md
 
-[Unreleased]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.4...HEAD
+[Unreleased]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.5...HEAD
+[0.8.5]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.1...v0.8.2
