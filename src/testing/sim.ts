@@ -70,6 +70,12 @@ export interface HostBehaviour {
 
   /** The session of a forced rollback drops; the result file is written all the same. */
   rollbackDrops?: boolean;
+
+  /**
+   * Zone whose DNS answers it, hence the cache its substituters reach; `null`:
+   * away from every zone. Default: its declared zone.
+   */
+  pluggedInto?: string | null;
 }
 
 export type SimKind =
@@ -97,6 +103,7 @@ export type SimKind =
   | "copy"
   | "derivation"
   | "fetch-sources"
+  | "locate"
   | "drop-links"
   | "pull"
   | "maintenance"
@@ -352,22 +359,27 @@ export class SimFleet implements CommandRunner {
   }
 
   /**
-   * Zone cache of a host, excluding the host itself: what it could pull from
-   * once that cache holds the path. `undefined`: the zone has none.
+   * Harmonia of the zone a host is plugged into, excluding the host itself:
+   * what it could pull from once that cache holds the path. `undefined`: the
+   * zone has none, or the host is away.
    */
-  private zoneCache(name: string): { host: string; url: string } | undefined {
+  private zoneCache(name: string): { host: string; ip: string; url: string } | undefined {
     const fleet = parseFleet(
       this.options.hostsJson ?? HOSTS_JSON,
       this.options.networkJson ?? NETWORK_JSON,
     );
     if (!fleet.ok) return undefined;
-    const zone = fleet.value.hosts.find((host) => host.name === name)?.zone;
+    const { pluggedInto } = this.behaviour(name);
+    const zone =
+      pluggedInto === undefined
+        ? fleet.value.hosts.find((host) => host.name === name)?.zone
+        : pluggedInto;
     const server = fleet.value.services.find(
       (service) => service.name === "harmonia" && service.zone === zone,
     )?.host;
     const ip = fleet.value.hosts.find((host) => host.name === server)?.ip;
     if (server === undefined || server === name || ip === undefined) return undefined;
-    return { host: server, url: `http://${ip}:5000` };
+    return { host: server, ip, url: `http://${ip}:5000` };
   }
 
   private reachable(name: string): boolean {
@@ -453,6 +465,7 @@ export class SimFleet implements CommandRunner {
 
     // Before `nix path-info`: the fetch script checks the paths it already holds.
     if (inner.includes("nix flake prefetch")) return { kind: "fetch-sources", host, at };
+    if (inner.includes("getent ahostsv4")) return { kind: "locate", host, at };
 
     // `--resume`: the path asked of the store that holds it, the builder.
     if (inner.includes("nix path-info")) {
@@ -755,6 +768,14 @@ export class SimFleet implements CommandRunner {
       case "drop-links":
       case "maintenance":
         return ok();
+
+      // Roaming probe: the zone it is plugged into answers with its harmonia.
+      case "locate": {
+        const cache = this.zoneCache(name);
+        if (cache === undefined) return exit(2);
+        out(`${cache.ip}  STREAM harmonia.dnf.internal`);
+        return ok();
+      }
 
       // Collection of a failed host: `systemctl status` exits non-zero on a
       // degraded system, and the collection reads its output, not its code.
