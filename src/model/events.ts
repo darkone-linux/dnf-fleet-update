@@ -144,7 +144,7 @@ export type Event =
       /** Toplevel store path, on `built`. */
       path?: string;
 
-      /** On `built`: the store that built it, after a fallback of the election. */
+      /** On `built` or restored: the store holding the path, when not the elected one. */
       builder?: string;
 
       /** On the first activation of the run. */

@@ -103,6 +103,32 @@ test("published without activating, then resumed: waves copy nothing", async () 
   expect(run.sim.count("copy")).toBe(1);
 });
 
+test("a path built here after a fallback is asked of this store, and reused", async () => {
+  // Their zone's builder down with them: both built on the deployment machine.
+  let up = false;
+  const first = await simulateRun({
+    behaviours: {
+      "lt-cp": { reachable: () => up },
+      "gw-cp": { reachable: () => up },
+    },
+  });
+  expect(first.statuses).toMatchObject({ "gw-cp": "offline", "lt-cp": "offline" });
+  expect(first.recorded?.state?.hosts.find((host) => host.name === "lt-cp")?.builder).toBe(
+    "deployer",
+  );
+  up = true;
+
+  const run = await simulateRun({ argv: ["--no-ui", "--resume"], after: first });
+
+  // The elected builder `gw-cp` never held them: asked there, both would build again.
+  expect(run.feed).toContain("info 2 paths reused, 0 to build");
+  expect(run.sim.count("eval")).toBe(1);
+  expect(run.statuses).toEqual({ "gw-cp": "deployed", "lt-cp": "deployed" });
+  expect(run.recorded?.state?.hosts.find((host) => host.name === "lt-cp")?.builder).toBe(
+    "deployer",
+  );
+});
+
 test("--on narrows the resumed hosts without touching the saved selection", async () => {
   let up = false;
   const first = await simulateRun({

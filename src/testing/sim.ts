@@ -605,12 +605,14 @@ export class SimFleet implements CommandRunner {
         return ok();
 
       // `--resume`: a path the fleet built is in the store unless collected.
-      // Asked of a builder: unreachable is no answer, hence no reuse.
+      // Asked of a builder: unreachable is no answer, hence no reuse; and it
+      // holds only what it built.
       case "path-info":
         if (command.host !== undefined && !this.reachable(command.host)) {
           err(`ssh: connect to host ${command.host} port 22: No route to host`);
           return exit(255);
         }
+        if (command.host !== undefined && !this.holding.has(command.host)) return exit(1);
         return exit(this.collected.has(command.detail ?? "") ? 1 : 0);
 
       // Volume of the copy counters: every synthetic path weighs the same.

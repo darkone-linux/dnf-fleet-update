@@ -75,7 +75,7 @@ export interface StateDetail {
   note?: string;
   path?: string;
 
-  /** On `built`: the store that built it, when the election was not followed. */
+  /** On `built`, or restored: the store holding the path, when not the elected one. */
   builder?: string;
   origin?: HostOrigin;
 }
@@ -105,7 +105,7 @@ export class HostTable {
         ...(restored?.origin === undefined ? {} : { origin: restored.origin }),
         gateway: selection.gateways.has(host.name),
         local: host.name === selection.local,
-        builder: selection.builders.get(host.name) ?? deployer,
+        builder: restored?.builder ?? selection.builders.get(host.name) ?? deployer,
         lost: false,
       });
     }
@@ -113,11 +113,13 @@ export class HostTable {
     // Emitted once the table stands: the stream shows what was restored.
     for (const entry of this.entries.values()) {
       if (entry.state === "pending") continue;
+      const elected = selection.builders.get(entry.name) ?? deployer;
       emit(this.context, {
         kind: "host.state",
         host: entry.name,
         state: entry.state,
         ...(entry.path === undefined ? {} : { path: entry.path }),
+        ...(entry.builder === elected ? {} : { builder: entry.builder }),
         ...(entry.origin === undefined ? {} : { origin: entry.origin }),
       });
     }

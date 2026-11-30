@@ -105,12 +105,13 @@ async function reusable(
   }
 
   // Asked of the store that holds the path — its builder, not systematically
-  // the deployment machine (spec § État et reprise).
+  // the deployment machine (spec § État et reprise). The one that built it
+  // first: a fallback or a roaming host left it off the elected builder.
   const local = context.local.hostname();
   for (const host of saved.hosts) {
     if (!names.has(host.name) || host.path === undefined) continue;
     const { timeouts } = context.params;
-    const builder = builders.get(host.name) ?? local;
+    const builder = host.builder ?? builders.get(host.name) ?? local;
     const spec =
       builder === local
         ? pathInfo(host.path, timeouts)
@@ -118,7 +119,7 @@ async function reusable(
     const execution = await execute(context, spec);
     if (context.signal.aborted) return restored;
     const entry = restore(host, succeeded(execution.result));
-    if (entry !== undefined) restored.set(host.name, entry);
+    if (entry !== undefined) restored.set(host.name, { ...entry, builder });
   }
   return restored;
 }

@@ -17,6 +17,7 @@ import {
 } from "../model/params.ts";
 import { type HostStatus, PERSIST_SCHEMA } from "../model/persist.ts";
 import { fail, ok, type Result } from "../model/result.ts";
+import { HOSTNAME } from "./fleet.ts";
 import { STORE_PATH } from "./nix-output.ts";
 
 /**
@@ -112,6 +113,9 @@ const savedHost = z.object({
   state: z.string().optional(),
   path: z.string().regex(STORE_PATH).optional(),
   origin: z.object({ system: z.string(), profile: z.string() }).optional(),
+
+  // Store that built `path`; a name unfit for ssh is dropped, not fatal.
+  builder: z.string().regex(HOSTNAME).optional().catch(undefined),
 });
 
 const savedState = z.object({
@@ -186,6 +190,9 @@ export type Restored = {
   state: "built" | "ready" | "tested";
   path: string;
   origin?: SavedHost["origin"];
+
+  /** Store found holding `path`: the publication serves from it. */
+  builder?: string;
 };
 
 /** What the host held, never what it was doing: an interrupted step starts over. */

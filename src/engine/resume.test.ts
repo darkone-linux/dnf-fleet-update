@@ -97,6 +97,20 @@ describe("parseSavedState", () => {
 
     expect(parseSavedState("x", text).ok).toBe(false);
   });
+
+  test("the builder is kept; one unfit for ssh is dropped, the state still read", () => {
+    const text = saved([
+      host("gw-ag", "offline", { builder: "srv-ag" }),
+      host("pc-ag", "offline", { builder: "-oProxyCommand=x" }),
+    ]);
+
+    const state = parseSavedState("x", text);
+
+    expect(state.ok && state.value.hosts.map((entry) => entry.builder)).toEqual([
+      "srv-ag",
+      undefined,
+    ]);
+  });
 });
 
 describe("sameRevisions", () => {
