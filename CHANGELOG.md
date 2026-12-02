@@ -9,6 +9,25 @@ breaking changes** — command-line options, exit codes, the event stream
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-02
+
+### Added
+
+- **engine**: Read flake.lock direct inputs and what an update moves
+- **cli**: Add --ai-commit-message, update commit subjects written by the AI
+- **cli**: Add --ai-full, shortcut for active analysis, repair and AI commits
+
+### Fixed
+
+- **ai**: No error and no closed gate for an answer cut by an abort now
+- **model**: Raise the flakeUpdate timeout to 300s, three nixpkgs outgrew 120s
+- **engine**: A timeout and its bound end the command log, the AI reads only it
+- **ai**: A run stopped before any host is no longer summarised as all deployed
+
+### Dependencies
+
+- bump ws to 8.23.0 and 7.5.14 (GHSA-37g9-w4hg-h9qr)
+
 ## [0.8.5] - 2026-11-30
 
 ### Added
@@ -341,7 +360,8 @@ breaking changes** — command-line options, exit codes, the event stream
 - **release**: Framework packaging contract and release train
 - **testing**: Whole runs on the simulated fleet in AGENTS.md
 
-[Unreleased]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.5...HEAD
+[Unreleased]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.5...v0.9.0
 [0.8.5]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/darkone-linux/dnf-fleet-update/compare/v0.8.2...v0.8.3
