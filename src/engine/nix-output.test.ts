@@ -5,9 +5,11 @@ import {
   errorSummary,
   failedDerivation,
   GITHUB_REF,
+  lockChanges,
   missedFetch,
   parseCopyPath,
   parseEvalJob,
+  parseFlakeLock,
   parseLockedSources,
   parseNixLog,
   parsePathSize,
@@ -320,5 +322,81 @@ describe("flake lock", () => {
 
   test("an output that is no lock fails", () => {
     expect(parseLockedSources({ description: "no locks" }).ok).toBe(false);
+  });
+});
+
+describe("flake.lock changes", () => {
+  const rev = (char: string) => char.repeat(40);
+  const node = (char: string, lastModified: number, ref?: string) => ({
+    locked: { type: "github", rev: rev(char), narHash: `sha256-${char}`, lastModified },
+    ...(ref === undefined ? {} : { original: { ref } }),
+  });
+  const lock = (inputs: Record<string, string | string[]>, nodes: Record<string, unknown>) => ({
+    version: 7,
+    root: "root",
+    nodes: { root: { inputs }, ...nodes },
+  });
+  const inputs = (json: unknown) => {
+    const parsed = parseFlakeLock(json);
+    if (!parsed.ok) throw new Error(parsed.error);
+    return parsed.value;
+  };
+
+  test("direct inputs only: a follows and a transitive node are another input's", () => {
+    const parsed = inputs(
+      lock(
+        { nixpkgs: "nixpkgs", stable: ["nixpkgs"] },
+        { nixpkgs: node("a", 1790000000, "nixos-unstable"), nixpkgs_2: node("b", 1) },
+      ),
+    );
+    expect([...parsed.entries()]).toEqual([
+      [
+        "nixpkgs",
+        { rev: rev("a"), narHash: "sha256-a", lastModified: 1790000000, ref: "nixos-unstable" },
+      ],
+    ]);
+  });
+
+  test("a revision that is no git hash is dropped, the input kept", () => {
+    const parsed = inputs(lock({ x: "x" }, { x: { locked: { rev: "--upload-pack=sh" } } }));
+    expect(parsed.get("x")).toEqual({
+      rev: undefined,
+      narHash: undefined,
+      lastModified: undefined,
+      ref: undefined,
+    });
+  });
+
+  test("updated, added and removed, in the order of the new lock, removed last", () => {
+    const before = inputs(
+      lock(
+        { nixpkgs: "nixpkgs", hm: "hm", gone: "gone", same: "same" },
+        { nixpkgs: node("a", 1), hm: node("b", 1), gone: node("c", 1), same: node("d", 1) },
+      ),
+    );
+    const after = inputs(
+      lock(
+        { nixpkgs: "nixpkgs", same: "same", fresh: "fresh", hm: "hm" },
+        { nixpkgs: node("e", 2), same: node("d", 1), fresh: node("f", 3), hm: node("b", 1, "v2") },
+      ),
+    );
+
+    expect(lockChanges(before, after).map((change) => `${change.kind} ${change.name}`)).toEqual([
+      "updated nixpkgs",
+      "added fresh",
+      "updated hm",
+      "removed gone",
+    ]);
+  });
+
+  test("a path input moves by its hash alone", () => {
+    const path = (hash: string) =>
+      lock({ local: "local" }, { local: { locked: { narHash: hash } } });
+    expect(lockChanges(inputs(path("sha256-a")), inputs(path("sha256-a")))).toEqual([]);
+    expect(lockChanges(inputs(path("sha256-a")), inputs(path("sha256-b")))).toHaveLength(1);
+  });
+
+  test("a document that is no lock fails", () => {
+    expect(parseFlakeLock({ nodes: {} }).ok).toBe(false);
   });
 });

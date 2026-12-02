@@ -27,6 +27,34 @@ export function gitAddAll(repo: string, timeouts: Timeouts, path?: string): Comm
   };
 }
 
+/** `<rev>:<path>` as committed, `:<path>` as staged. */
+export function gitShow(repo: string, object: string, timeouts: Timeouts): CommandSpec {
+  return { argv: ["git", "-C", repo, "show", object], ...limits(timeouts.commit, timeouts) };
+}
+
+/** `<hash>\t<subject>`, newest first, merges left out. `--`: a range is never a path. */
+export function gitLogSubjects(
+  repo: string,
+  range: string,
+  max: number,
+  timeouts: Timeouts,
+): CommandSpec {
+  return {
+    argv: [
+      "git",
+      "-C",
+      repo,
+      "log",
+      "--no-merges",
+      "--format=%h%x09%s",
+      `--max-count=${max}`,
+      range,
+      "--",
+    ],
+    ...limits(timeouts.commit, timeouts),
+  };
+}
+
 /** Path known to the index, content not staged: `git diff` shows a created file. */
 export function gitIntentToAdd(repo: string, path: string, timeouts: Timeouts): CommandSpec {
   return {

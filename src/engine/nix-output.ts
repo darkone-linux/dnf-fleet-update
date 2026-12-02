@@ -1,5 +1,5 @@
 // Parsers of nix output: `nix-eval-jobs` lines, `--log-format internal-json`,
-// and the lock of `nix flake metadata --json`.
+// the lock of `nix flake metadata --json`, and `flake.lock` itself.
 //
 // Outside data, one line at a time; a line that does not fit is data too
 // (`invalid`, `raw`), never an exception.
@@ -129,6 +129,81 @@ export function parseLockedSources(json: unknown): Result<LockedSource[]> {
     sources.set(narHash, { ref, narHash });
   }
   return ok([...sources.values()]);
+}
+
+/** Git revision: safe as an argv item, in a range too. */
+export const GIT_REV = /^[0-9a-f]{40}$/;
+
+/** A direct input of a `flake.lock`, what tells two locks of it apart. */
+export interface LockedInput {
+  /** Git and GitHub inputs; absent on a tarball or a path. */
+  rev?: string;
+  narHash?: string;
+
+  /** Seconds since the epoch: commit date of the locked revision. */
+  lastModified?: number;
+
+  /** Branch or tag the input follows (`original.ref`). */
+  ref?: string;
+}
+
+export type InputChange =
+  | { kind: "updated"; name: string; from: LockedInput; to: LockedInput }
+  | { kind: "added"; name: string; to: LockedInput }
+  | { kind: "removed"; name: string; from: LockedInput };
+
+// A revision that is no git hash is dropped, not fatal: it is never used then.
+const lockNode = z.object({
+  inputs: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional(),
+  locked: z
+    .object({
+      rev: z.string().regex(GIT_REV).optional().catch(undefined),
+      narHash: z.string().optional(),
+      lastModified: z.number().optional(),
+    })
+    .optional(),
+  original: z.object({ ref: z.string().optional() }).optional(),
+});
+
+const flakeLock = z.object({ root: z.string(), nodes: z.record(z.string(), lockNode) });
+
+/** Direct inputs of a `flake.lock`, by name; a `follows` is another input's, left out. */
+export function parseFlakeLock(json: unknown): Result<Map<string, LockedInput>> {
+  const parsed = flakeLock.safeParse(json);
+  if (!parsed.success) return fail(`flake.lock: ${z.prettifyError(parsed.error)}`);
+  const { root, nodes } = parsed.data;
+  const inputs = new Map<string, LockedInput>();
+  for (const [name, key] of Object.entries(nodes[root]?.inputs ?? {})) {
+    if (typeof key !== "string") continue;
+    const node = nodes[key];
+    inputs.set(name, {
+      rev: node?.locked?.rev,
+      narHash: node?.locked?.narHash,
+      lastModified: node?.locked?.lastModified,
+      ref: node?.original?.ref,
+    });
+  }
+  return ok(inputs);
+}
+
+const sameInput = (a: LockedInput, b: LockedInput): boolean =>
+  a.rev === b.rev && a.narHash === b.narHash && a.ref === b.ref;
+
+/** Inputs an update moved, in the order of the new lock, removed ones last. */
+export function lockChanges(
+  before: ReadonlyMap<string, LockedInput>,
+  after: ReadonlyMap<string, LockedInput>,
+): InputChange[] {
+  const changes: InputChange[] = [];
+  for (const [name, to] of after) {
+    const from = before.get(name);
+    if (from === undefined) changes.push({ kind: "added", name, to });
+    else if (!sameInput(from, to)) changes.push({ kind: "updated", name, from, to });
+  }
+  for (const [name, from] of before) {
+    if (!after.has(name)) changes.push({ kind: "removed", name, from });
+  }
+  return changes;
 }
 
 const PATH_SIZE = /^\/nix\/store\/\S+\s+(\d+)$/;
