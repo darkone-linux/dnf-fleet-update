@@ -44,6 +44,9 @@ const savedParams = z.object({
   consumerFlake: z.boolean(),
   dnfMessage: z.string(),
   consumerMessage: z.string(),
+
+  // Added after 0.8.5; the update step it drives never runs again on resume.
+  aiCommitMessage: flag,
   buildOnly: flag,
   skipTest: flag,
   skipSwitch: flag,

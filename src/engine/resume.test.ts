@@ -92,6 +92,14 @@ describe("parseSavedState", () => {
     );
   });
 
+  test("an older state without --ai-commit-message resumes without it", () => {
+    const older = JSON.parse(saved([])) as { run: { params: Record<string, unknown> } };
+    delete older.run.params.aiCommitMessage;
+
+    const state = parseSavedState("x", JSON.stringify(older));
+    expect(state.ok && state.value.params.aiCommitMessage).toBe(false);
+  });
+
   test("a store path outside the store is refused: it is fed back to nix", () => {
     const text = saved([host("gw-ag", "tested", { path: "/etc/passwd" })]);
 

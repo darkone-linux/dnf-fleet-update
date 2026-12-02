@@ -34,6 +34,7 @@ export interface CliOptions {
   noConsumerFlake: boolean;
   dnfMessage?: string;
   consumerMessage?: string;
+  aiCommitMessage: boolean;
   buildOnly: boolean;
   skipTest: boolean;
   skipSwitch: boolean;
@@ -82,6 +83,7 @@ const OPTIONS = {
   "ai-context": text,
   "ai-analysis": text,
   "ai-error-action": text,
+  "ai-commit-message": flag,
   "max-parallel": text,
   "rollback-timeout": text,
 } as const;
@@ -168,6 +170,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
       noConsumerFlake: values["no-flake"] ?? false,
       dnfMessage: values["dnf-commit-message"],
       consumerMessage: values["commit-message"],
+      aiCommitMessage: values["ai-commit-message"] ?? false,
       buildOnly: values["build-only"] ?? false,
       skipTest: values["skip-test"] ?? false,
       skipSwitch: values["skip-switch"] ?? false,
@@ -232,6 +235,7 @@ export function resolveParams(
     consumerMessage:
       options.consumerMessage ??
       (options.on === undefined ? "chore(update): full fleet" : `chore(update): ${options.on}`),
+    aiCommitMessage: options.aiCommitMessage,
     buildOnly: options.buildOnly,
     skipTest: options.skipTest,
     skipSwitch: options.skipSwitch,
@@ -277,6 +281,7 @@ export function resumeParams(saved: RunParams, options: CliOptions): Result<Resu
     options.noConsumerFlake && "--no-flake",
     options.dnfMessage !== undefined && "--dnf-commit-message",
     options.consumerMessage !== undefined && "--commit-message",
+    options.aiCommitMessage && "--ai-commit-message",
   ].filter((name): name is string => name !== false);
   if (refused.length > 0) return fail(`--resume does not accept ${refused.join(", ")}`);
 

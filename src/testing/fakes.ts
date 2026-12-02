@@ -441,6 +441,7 @@ export function testParams(overrides: Partial<RunParams> = {}): RunParams {
     consumerFlake: true,
     dnfMessage: DEFAULTS.dnfMessage,
     consumerMessage: "chore(update): full fleet",
+    aiCommitMessage: false,
     buildOnly: false,
     skipTest: false,
     skipSwitch: false,

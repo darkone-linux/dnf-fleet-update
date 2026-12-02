@@ -93,6 +93,9 @@ export interface RunParams {
   consumerFlake: boolean;
   dnfMessage: string;
   consumerMessage: string;
+
+  /** Update subjects written by the AI; the two messages above are the fallback. */
+  aiCommitMessage: boolean;
   buildOnly: boolean;
 
   /** Step 4 skipped: the switch goes wave by wave, nothing proved beforehand. */

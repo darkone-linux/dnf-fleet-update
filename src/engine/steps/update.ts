@@ -13,6 +13,7 @@ import {
 import { emit, log, type RunContext } from "../context.ts";
 import { describeFailure, execute, succeeded } from "../exec.ts";
 import type { CommandSpec } from "../ports.ts";
+import { updateMessage } from "../update-message.ts";
 import { endStep } from "./step.ts";
 
 interface Announce {
@@ -58,15 +59,23 @@ async function commitChanges(
   }
 
   const added = await run(context, `git add ${name}`, gitAddAll(directory, timeouts));
-  const committed =
-    added && (await run(context, `git commit ${name}`, gitCommit(directory, message, timeouts)));
+  if (added === undefined) return false;
+
+  // Staged first: the summary compares the index with HEAD.
+  const subject = await updateMessage(context, repo, message);
+  if (context.signal.aborted) return false;
+  const committed = await run(
+    context,
+    `git commit ${name}`,
+    gitCommit(directory, subject, timeouts),
+  );
   const head =
     committed && (await run(context, `git rev-parse ${name}`, gitHead(directory, timeouts)));
   const rev = head?.[0]?.trim();
   if (!rev) return false;
 
-  emit(context, { kind: "commit", repo, rev, message });
-  log(context, "ok", `commit ${name} ${message}`);
+  emit(context, { kind: "commit", repo, rev, message: subject });
+  log(context, "ok", `commit ${name} ${subject}`);
   return true;
 }
 

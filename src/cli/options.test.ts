@@ -47,6 +47,7 @@ describe("parsing", () => {
       consumerFlake: true,
       dnfMessage: "chore(update): regular flake upgrade",
       consumerMessage: "chore(update): full fleet",
+      aiCommitMessage: false,
       interactive: true,
       ui: true,
       aiModel: "claude:opus@high",
@@ -88,6 +89,7 @@ describe("parsing", () => {
       "active",
       "--ai-error-action",
       "repair",
+      "--ai-commit-message",
       "--max-parallel",
       "3",
       "--rollback-timeout",
@@ -112,6 +114,7 @@ describe("parsing", () => {
       aiContext: "Answer in French and be concise.",
       aiAnalysis: "active",
       aiErrorAction: "repair",
+      aiCommitMessage: true,
       maxParallel: 3,
       rollbackTimeout: 0,
     });
@@ -275,11 +278,13 @@ describe("--resume", () => {
         "hcs",
         "--dnf-commit-message",
         "x",
+        "--ai-commit-message",
       ]),
     );
     expect(result).toEqual({
       ok: false,
-      error: "--resume does not accept --deployment-order, --no-dnf-flake, --dnf-commit-message",
+      error:
+        "--resume does not accept --deployment-order, --no-dnf-flake, --dnf-commit-message, --ai-commit-message",
     });
   });
 });

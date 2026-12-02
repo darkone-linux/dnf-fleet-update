@@ -35,6 +35,8 @@ AI
                                           (default: /etc/fleet-update/ai-context)
   --ai-analysis none|passive|active        AI analysis and report (default "none")
   --ai-error-action none|analysis|repair   AI action on error (default "none")
+  --ai-commit-message                     update commit subjects written by the AI
+                                          (fallback: --dnf-commit-message, --commit-message)
 
 Execution
   --max-parallel <n>              hosts copied and activated at once in a wave (default 10)
