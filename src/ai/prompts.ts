@@ -4,8 +4,10 @@
 // the same source, so the two can never disagree. English, like every string
 // the tool prints.
 
+import { STEPS } from "../model/events.ts";
 import { DEFAULT_REPAIR } from "../model/params.ts";
 import type { PersistedHost, PersistedState } from "../model/persist.ts";
+import type { StepStatus } from "../model/state.ts";
 import { reaches, type SessionKind, type ToolLevel } from "./tools/types.ts";
 
 const ROLE = ["You are diagnosing a NixOS fleet deployment run by fleet-update."];
@@ -198,21 +200,38 @@ export function buildPrompt(
   ].join("\n");
 }
 
-/** End of run: what is worth saying about the whole deployment. */
-export function runPrompt(state: PersistedState, context?: string): string {
+const STOPPED: ReadonlySet<StepStatus> = new Set(["error", "aborted"]);
+
+/** What the hosts reached; no host at all is a run stopped early, never a success. */
+function outcomeSeed(state: PersistedState): string[] {
   const troubled = state.hosts.filter(
     (host) => host.status !== "deployed" && host.status !== "tested",
   );
-  const lines = troubled.map(
-    (host) => `- ${host.name}: ${host.status}${host.note === undefined ? "" : ` (${host.note})`}`,
-  );
+  if (troubled.length > 0) {
+    return [
+      "Hosts that did not reach the new generation:",
+      ...troubled.map(
+        (host) =>
+          `- ${host.name}: ${host.status}${host.note === undefined ? "" : ` (${host.note})`}`,
+      ),
+    ];
+  }
+  if (state.hosts.length > 0) return ["Every host reached the new generation."];
+  const stopped = STEPS.find((step) => STOPPED.has(state.steps[step].status));
+  return stopped === undefined
+    ? ["No host in this run."]
+    : [
+        `No host was deployed: the run stopped at step ${stopped} (${state.steps[stopped].status}).`,
+      ];
+}
+
+/** End of run: what is worth saying about the whole deployment. */
+export function runPrompt(state: PersistedState, context?: string): string {
   return [
     ...runSeed(state),
     ...contextSeed(context),
     "",
-    ...(lines.length > 0
-      ? ["Hosts that did not reach the new generation:", ...lines]
-      : ["Every host reached the new generation."]),
+    ...outcomeSeed(state),
     "",
     "Summarise this run for the operator: what happened, what needs attention.",
     "Two sentences at most. Provide the essential information, concise and precise.",
