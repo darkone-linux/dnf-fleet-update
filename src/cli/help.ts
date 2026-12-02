@@ -37,6 +37,8 @@ AI
   --ai-error-action none|analysis|repair   AI action on error (default "none")
   --ai-commit-message                     update commit subjects written by the AI
                                           (fallback: --dnf-commit-message, --commit-message)
+  --ai-full                               --ai-analysis active --ai-error-action repair --ai-commit-message
+                                          (explicit --ai-analysis, --ai-error-action win)
 
 Execution
   --max-parallel <n>              hosts copied and activated at once in a wave (default 10)

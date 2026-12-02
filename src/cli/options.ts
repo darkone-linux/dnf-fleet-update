@@ -35,6 +35,9 @@ export interface CliOptions {
   dnfMessage?: string;
   consumerMessage?: string;
   aiCommitMessage: boolean;
+
+  /** `--ai-full` given; `aiAnalysis` and `aiErrorAction` already carry its values. */
+  aiFull: boolean;
   buildOnly: boolean;
   skipTest: boolean;
   skipSwitch: boolean;
@@ -84,6 +87,7 @@ const OPTIONS = {
   "ai-analysis": text,
   "ai-error-action": text,
   "ai-commit-message": flag,
+  "ai-full": flag,
   "max-parallel": text,
   "rollback-timeout": text,
 } as const;
@@ -154,6 +158,9 @@ export function parseCli(argv: readonly string[]): CliCommand {
   if (!aiAnalysis.ok) return invalid(aiAnalysis.error);
   const aiErrorAction = oneOf("ai-error-action", values["ai-error-action"], AI_ERROR_ACTION);
   if (!aiErrorAction.ok) return invalid(aiErrorAction.error);
+
+  // `--ai-full` sets defaults: an explicit `--ai-analysis` or `--ai-error-action` wins.
+  const aiFull = values["ai-full"] ?? false;
   const maxParallel = integer("max-parallel", values["max-parallel"], 1);
   if (!maxParallel.ok) return invalid(maxParallel.error);
   const rollbackTimeout = integer("rollback-timeout", values["rollback-timeout"], 0);
@@ -171,6 +178,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
       dnfMessage: values["dnf-commit-message"],
       consumerMessage: values["commit-message"],
       aiCommitMessage: values["ai-commit-message"] ?? false,
+      aiFull,
       buildOnly: values["build-only"] ?? false,
       skipTest: values["skip-test"] ?? false,
       skipSwitch: values["skip-switch"] ?? false,
@@ -182,8 +190,8 @@ export function parseCli(argv: readonly string[]): CliCommand {
       sendReport: values["send-report"] ?? false,
       aiModel: values["ai-model"],
       aiContext: values["ai-context"],
-      aiAnalysis: aiAnalysis.value,
-      aiErrorAction: aiErrorAction.value,
+      aiAnalysis: aiAnalysis.value ?? (aiFull ? "active" : undefined),
+      aiErrorAction: aiErrorAction.value ?? (aiFull ? "repair" : undefined),
       maxParallel: maxParallel.value,
       rollbackTimeout: rollbackTimeout.value,
     },
@@ -235,7 +243,7 @@ export function resolveParams(
     consumerMessage:
       options.consumerMessage ??
       (options.on === undefined ? "chore(update): full fleet" : `chore(update): ${options.on}`),
-    aiCommitMessage: options.aiCommitMessage,
+    aiCommitMessage: options.aiCommitMessage || options.aiFull,
     buildOnly: options.buildOnly,
     skipTest: options.skipTest,
     skipSwitch: options.skipSwitch,
@@ -281,6 +289,8 @@ export function resumeParams(saved: RunParams, options: CliOptions): Result<Resu
     options.noConsumerFlake && "--no-flake",
     options.dnfMessage !== undefined && "--dnf-commit-message",
     options.consumerMessage !== undefined && "--commit-message",
+
+    // `--ai-full` stays accepted: its commit-message part has no step 1 to act on.
     options.aiCommitMessage && "--ai-commit-message",
   ].filter((name): name is string => name !== false);
   if (refused.length > 0) return fail(`--resume does not accept ${refused.join(", ")}`);

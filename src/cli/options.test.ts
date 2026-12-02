@@ -125,6 +125,20 @@ describe("parsing", () => {
     expect(params(["--on", "+gateway"]).consumerMessage).toBe("chore(update): +gateway");
   });
 
+  test("--ai-full: active analysis, repair on error, commit subjects by the AI", () => {
+    expect(params(["--ai-full"])).toMatchObject({
+      aiAnalysis: "active",
+      aiErrorAction: "repair",
+      aiCommitMessage: true,
+    });
+  });
+
+  test("--ai-full: an explicit analysis or error action wins", () => {
+    expect(
+      params(["--ai-analysis", "passive", "--ai-full", "--ai-error-action", "analysis"]),
+    ).toMatchObject({ aiAnalysis: "passive", aiErrorAction: "analysis", aiCommitMessage: true });
+  });
+
   test("--no-ui forces non-interactive; --non-interactive keeps the interface", () => {
     expect(params(["--no-ui"])).toMatchObject({ ui: false, interactive: false });
     expect(params(["--non-interactive"])).toMatchObject({ ui: true, interactive: false });
@@ -266,6 +280,17 @@ describe("--resume", () => {
 
     expect(restored.ok && restored.value.params.aiContext).toBe("saved context");
     expect(replaced.ok && replaced.value.params.aiContext).toBe("new context");
+  });
+
+  test("--ai-full applies analysis and repair, its commit-message part has no step 1", () => {
+    const result = resumeParams(saved, options(["--resume", "--ai-full"]));
+    if (!result.ok) throw new Error(result.error);
+
+    expect(result.value.params).toMatchObject({
+      aiAnalysis: "active",
+      aiErrorAction: "repair",
+      aiCommitMessage: false,
+    });
   });
 
   test("every other option is refused, all named at once", () => {
