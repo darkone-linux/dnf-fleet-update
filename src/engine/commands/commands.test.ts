@@ -468,7 +468,7 @@ describe("workspace", () => {
     expect(flakeUpdate("/etc/nixos/dnf", T)).toEqual({
       argv: ["nix", "flake", "update", "--refresh"],
       cwd: "/etc/nixos/dnf",
-      timeoutMs: 120_000,
+      timeoutMs: 300_000,
       killGraceMs: 10_000,
     });
   });

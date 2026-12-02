@@ -176,7 +176,8 @@ export const DEFAULT_AI: Ai = {
 
 /** Spec § Délais, seconds. */
 export const DEFAULT_TIMEOUTS: Timeouts = {
-  flakeUpdate: 120,
+  // `--refresh` unpacks each moved input: three nixpkgs revisions outgrew 120.
+  flakeUpdate: 300,
   clean: 60,
   commit: 60,
   eval: 1200,
