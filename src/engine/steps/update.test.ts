@@ -127,7 +127,7 @@ describe("update", () => {
     expect(await update(context)).toBe(false);
 
     expect(context.commands.calls.some((call) => call.argv[3] === "commit")).toBe(false);
-    expect(feed(context.events.events).filter((line) => line.startsWith("error git"))).toEqual([]);
+    expect(feed(context.events.events).filter((line) => line.startsWith("error"))).toEqual([]);
     expect(context.events.events.some((event) => event.kind === "step.end")).toBe(false);
   });
 

@@ -40,7 +40,10 @@ export async function askAi(
   signal?: AbortSignal,
 ): Promise<string[]> {
   const { id, summary, prompt } = question;
-  if (!context.ai.open) return [];
+
+  // Cut by an abort `now` or the run end: the run says it, not the AI.
+  const cut = signal ?? context.signal;
+  if (!context.ai.open || cut.aborted) return [];
 
   const target = parseAiModel(context.params.aiModel);
   if (!target.ok) {
@@ -69,15 +72,16 @@ export async function askAi(
       },
     });
     if (succeeded(execution.result)) return execution.stdout;
+    if (cut.aborted) return [];
 
     // A bad question or a transient refusal is not a reason to drop the AI for
     // the whole run: said here, the gate stays open (spec § analyse, à revoir).
     log(context, "error", aiLabel(`${target.value.tool}: ${reasonOf(execution)}`));
     return [];
   } catch {
-    // `CommandRunner` rejects only when the program cannot start: no PATH
-    // entry, nothing to retry. Definitive for this run.
-    disableAi(context, `${target.value.tool} could not be started`);
+    // `CommandRunner` rejects on an aborted signal, otherwise only when the
+    // program cannot start: no PATH entry, nothing to retry. Definitive then.
+    if (!cut.aborted) disableAi(context, `${target.value.tool} could not be started`);
     return [];
   } finally {
     emit(context, { kind: "ai.end", id });

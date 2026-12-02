@@ -75,6 +75,40 @@ describe("askAi", () => {
     expect(block(context)).toEqual([]);
   });
 
+  test("cut by an abort now: no error, the gate stays open, the block ends", async () => {
+    const context = fakeRunContext({
+      commands: [{ match: ["claude"], onRun: () => context.flow.abort("now", "operator") }],
+    });
+
+    expect(await askAi(context, QUESTION)).toEqual([]);
+    expect(feed(context.events.events)).toEqual([]);
+    expect(context.ai.open).toBe(true);
+    expect(block(context)).toEqual(["open a1: why nginx failed on nlt", "end a1"]);
+  });
+
+  test("cut by its own signal, the run end: no error either", async () => {
+    const end = new AbortController();
+    const context = fakeRunContext({
+      commands: [{ match: ["claude"], onRun: () => end.abort() }],
+    });
+
+    expect(await askAi(context, QUESTION, end.signal)).toEqual([]);
+    expect(feed(context.events.events)).toEqual([]);
+    expect(context.ai.open).toBe(true);
+  });
+
+  // The runner refuses an aborted signal by throwing: not a tool that cannot start.
+  test("asked after an abort now: nothing launched, the gate stays open", async () => {
+    const context = fakeRunContext({ commands: [answered("too late")] });
+    context.flow.abort("now", "operator");
+
+    expect(await askAi(context, QUESTION)).toEqual([]);
+    expect(context.commands.calls).toEqual([]);
+    expect(context.ai.open).toBe(true);
+    expect(feed(context.events.events)).toEqual([]);
+    expect(block(context)).toEqual([]);
+  });
+
   test("a failed answer is said at the feed, the gate stays open", async () => {
     const context = fakeRunContext({
       commands: [
