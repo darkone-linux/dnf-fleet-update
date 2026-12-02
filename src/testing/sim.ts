@@ -86,6 +86,8 @@ export type SimKind =
   | "commit"
   | "discard"
   | "rev-parse"
+  | "log"
+  | "show"
   | "flake-update"
   | "realign"
   | "flake-metadata"
@@ -195,6 +197,10 @@ export const SIM_PATH_SIZE = 1_048_576;
 const PUBLIC_CACHE = "https://cache.nixos.org";
 
 type Repo = "consumer" | "dnf";
+
+/** Revision of a repository after `head` commits: hex, 40 characters. */
+const revisionOf = (repo: Repo, head: number): string =>
+  `${repo === "dnf" ? "d" : "c"}${String(head).padStart(39, "0")}`;
 
 /** Session the AI tool was pointed at: last segment of the URL in its MCP config. */
 function sessionOf(spec: CommandSpec): string | undefined {
@@ -410,6 +416,8 @@ export class SimFleet implements CommandRunner {
       if (verb === "commit") return { kind: "commit", detail: repo, at };
       if (verb === "reset" || verb === "clean") return { kind: "discard", detail: repo, at };
       if (verb === "rev-parse") return { kind: "rev-parse", detail: repo, at };
+      if (verb === "log") return { kind: "log", detail: repo, at };
+      if (verb === "show") return { kind: "show", detail: repo, at };
     }
     if (program === "nix" && argv[1] === "flake" && argv[2] === "metadata") {
       return { kind: "flake-metadata", at };
@@ -515,6 +523,23 @@ export class SimFleet implements CommandRunner {
   }
 
   /**
+   * `flake.lock` as committed or staged: `nixpkgs` moves with the update of
+   * its repository, the consumer's `dnf` with every `dnf/` commit.
+   */
+  private lockOf(repo: Repo, committed: boolean): string {
+    const moved = !committed && (this.options.updates?.[repo] ?? false);
+    const revs: Record<string, string> = { nixpkgs: (moved ? "b" : "a").repeat(40) };
+    if (repo === "consumer") revs.dnf = revisionOf("dnf", committed ? 0 : this.heads.dnf);
+    const nodes: Record<string, unknown> = {
+      root: { inputs: Object.fromEntries(Object.keys(revs).map((name) => [name, name])) },
+    };
+    for (const [name, rev] of Object.entries(revs)) {
+      nodes[name] = { locked: { type: "git", rev, narHash: `sha256-${rev}`, lastModified: 1 } };
+    }
+    return JSON.stringify({ version: 7, root: "root", nodes });
+  }
+
+  /**
    * Streams the scripted answer, and places every scripted tool call on the
    * run's own MCP dispatch: guards, validation and level filter are the real
    * ones. A refusal comes back as a line, the way a model would report it.
@@ -590,9 +615,19 @@ export class SimFleet implements CommandRunner {
         return ok();
       case "rev-parse": {
         const repo = command.detail as Repo;
-        out(`${repo === "dnf" ? "d" : "c"}${String(this.heads[repo]).padStart(39, "0")}`);
+        out(revisionOf(repo, this.heads[repo]));
         return ok();
       }
+
+      // `--ai-commit-message`: one change of the repository since its last update.
+      case "log":
+        out(
+          `${command.detail === "dnf" ? "d" : "c"}0abc12\tfeat(sim): change in ${command.detail}`,
+        );
+        return ok();
+      case "show":
+        out(this.lockOf(command.detail as Repo, spec.argv.at(-1)?.startsWith("HEAD:") ?? false));
+        return ok();
       case "flake-update":
         if (this.options.updates?.[command.detail as Repo])
           this.pending[command.detail as Repo] = true;
