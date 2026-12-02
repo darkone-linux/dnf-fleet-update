@@ -51,6 +51,8 @@ describe("describeFailure", () => {
     expect(describeFailure({ result: { ...result, timedOut: true }, stdout: [], stderr: [] })).toBe(
       "timed out",
     );
+    const bounded = { result: { ...result, timedOut: true }, stdout: [], stderr: [] };
+    expect(describeFailure({ ...bounded, timeoutSeconds: 300 })).toBe("timed out after 300s");
     const long = describeFailure({ result, stdout: [], stderr: ["e".repeat(300)] });
     expect(long).toHaveLength("exit 1: ".length + 161);
   });

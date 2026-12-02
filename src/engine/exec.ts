@@ -10,6 +10,9 @@ export interface Execution {
   stdout: string[];
   stderr: string[];
 
+  /** Bound of the command, seconds: named by `describeFailure` once it cut it. */
+  timeoutSeconds?: number;
+
   /** Trap recognised in the output of a failure (spec § Erreurs et réparations). */
   known?: KnownError;
 }
@@ -66,6 +69,15 @@ async function runOnce(
     },
   });
   if (succeeded(result)) return { result, stdout, stderr };
+  const timeoutSeconds = Math.round(spec.timeoutMs / 1000);
+
+  // The log is all the AI reads: without this line a cut download reads as the network.
+  if (result.timedOut && logName) {
+    context.run.appendLog(
+      logName,
+      `fleet-update: ${timedOut(timeoutSeconds)}, process group stopped: errors above may stem from the stop`,
+    );
+  }
 
   // Known trap behind a failure: said in plain language, the reason untouched.
   const known = context.known.match([...stderr, ...stdout].join("\n"));
@@ -74,7 +86,11 @@ async function runOnce(
   if (known !== undefined && context.known.add(known.message)) {
     log(context, "warn", `hint: ${known.message}`);
   }
-  return { result, stdout, stderr, ...(known === undefined ? {} : { known }) };
+  return { result, stdout, stderr, timeoutSeconds, ...(known === undefined ? {} : { known }) };
+}
+
+function timedOut(seconds: number | undefined): string {
+  return seconds === undefined ? "timed out" : `timed out after ${seconds}s`;
 }
 
 function masked(line: string, secrets: readonly string[] = []): string {
@@ -117,9 +133,9 @@ export function errorLines({ stdout, stderr }: Execution): string[] {
 const EXCERPT = 160;
 
 /** Why it failed, on one line: cause, then the last non-empty stderr line. */
-export function describeFailure({ result, stderr }: Execution): string {
+export function describeFailure({ result, stderr, timeoutSeconds }: Execution): string {
   const cause = result.timedOut
-    ? "timed out"
+    ? timedOut(timeoutSeconds)
     : result.exitCode === null
       ? `killed by ${result.signal ?? "a signal"}`
       : `exit ${result.exitCode}`;

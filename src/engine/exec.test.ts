@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { fakeRunContext, feed } from "../testing/fakes.ts";
-import { execute } from "./exec.ts";
+import { describeFailure, execute } from "./exec.ts";
 import type { Signature } from "./known-errors.ts";
 
 const FLAKY: Signature[] = [
@@ -16,6 +16,13 @@ const FLAKY: Signature[] = [
 const SPEC = { argv: ["nix", "copy"] as const, timeoutMs: 1000, killGraceMs: 10 };
 
 const RESET = [{ stream: "stderr" as const, line: "error: connection reset by peer" }];
+
+const TRUNCATED = [
+  {
+    stream: "stderr" as const,
+    line: "error: cannot read file from tarball: Truncated tar archive",
+  },
+];
 
 /** Fails with the trap `times` times, then succeeds. */
 function flaky(times: number) {
@@ -68,6 +75,24 @@ describe("execute", () => {
       `$ claude --mcp-config '{"Authorization":"Bearer ***"}'`,
     ]);
     expect(context.commands.calls[0]?.argv.at(-1)).toContain("s3cr3t");
+  });
+
+  // Run of 2026-12-02: nix said `Truncated tar archive`, the AI blamed the network.
+  test("a timeout ends the command log with its bound: errors above may be the stop", async () => {
+    const context = fakeRunContext({
+      commands: [{ match: ["nix"], timedOut: true, output: TRUNCATED }],
+    });
+
+    const execution = await execute(context, SPEC, { log: { phase: "update" } });
+
+    expect([...context.run.logs.values()].flat()).toEqual([
+      "$ nix copy",
+      "error: cannot read file from tarball: Truncated tar archive",
+      "fleet-update: timed out after 1s, process group stopped: errors above may stem from the stop",
+    ]);
+    expect(describeFailure(execution)).toBe(
+      "timed out after 1s: error: cannot read file from tarball: Truncated tar archive",
+    );
   });
 
   // Activation, profile, commit: replaying them is not the same as retrying.
